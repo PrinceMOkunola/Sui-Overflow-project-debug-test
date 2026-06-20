@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NFT Minting Portal</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            color: #333;
+            margin: 0;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            background: #ffffff;
+            max-width: 500px;
+            width: 100%;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            box-sizing: border-box;
+        }
+        h2 {
+            margin-top: 0;
+            color: #2c3e50;
+            border-bottom: 2px solid #ecf0f1;
+            padding-bottom: 10px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #4f5d75;
+        }
+        input[type="text"], textarea, select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        input[type="file"] {
+            padding: 5px 0;
+        }
+        button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            width: 100%;
+            transition: background 0.2s ease;
+        }
+        .btn-connect {
+            background-color: #3498db;
+            color: white;
+            margin-bottom: 10px;
+        }
+        .btn-connect:hover {
+            background-color: #2980b9;
+        }
+        .btn-submit {
+            background-color: #2ecc71;
+            color: white;
+            margin-top: 10px;
+        }
+        .btn-submit:hover {
+            background-color: #27ae60;
+        }
+    </style>
+</head>
+<body>
+
+{% load static %}
+
+<div class="container">
+    <h2>Mint New NFT Asset</h2>
+    
+    <div class="wallet-container" style="margin-bottom: 25px; padding: 15px; background: #f8f9fa; border-radius: 6px; border: 1px dashed #ced4da;">
+        <label style="color: #2c3e50;">Step 1: Link Authorized Wallet</label>
+        <button type="button" id="connect-wallet-btn" class="btn-connect">
+            Connect Sui Wallet
+        </button>
+        <p id="wallet-status" style="margin: 8px 0 0 0; font-size: 13px; color: #7f8c8d;">Status: Disconnected</p>
+    </div>
+
+    <form method="POST" enctype="multipart/form-data">
+        {% csrf_token %}
+        
+        <div class="form-group">
+            <label for="recipient_address">Sui Recipient Wallet Address</label>
+            <input type="text" id="recipient_address" name="recipient_address" required placeholder="Connect wallet or paste 0x..." pattern="^0x[a-fA-F0-9]{64}$" title="Please enter a valid 64-character Sui address 😎">
+            <small style="color: #6c757d; display: block; margin-top: 4px;">This updates automatically when you hit "Connect" above.</small>
+        </div>
+
+        <div class="form-group">
+            <label for="name">Asset Name</label>
+            <input type="text" id="name" name="name" required placeholder="e.g., Sui Trump">
+        </div>
+
+        <div class="form-group">
+            <label for="description">Description</label>
+            <textarea id="description" name="description" rows="4" required placeholder="Describe your NFT..."></textarea>
+        </div>
+
+        <div class="form-group">
+            <label for="asset_type">Asset Type</label>
+            <select id="asset_type" name="asset_type">
+                <option value="character">Character NFT</option>
+                <option value="equippable">Equippable NFT</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="file">Upload Image</label>
+            <input type="file" id="file" name="image" accept="image/*" required>
+        </div>
+
+        <button type="submit" class="btn-submit">Upload to Walrus & Mint</button>
+    </form>
+</div>
+
+</body>
+<script>
+    (function() {
+        // Universal wallet discovery function
+        function getSuiWallet() {
+            return window.suiWallet || 
+                   (window.__suiWallets && window.__suiWallets[0]) || 
+                   (typeof window.getWallets === 'function' && window.getWallets()[0]);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const connectBtn = document.getElementById('connect-wallet-btn');
+            const addressInput = document.getElementById('recipient_address');
+            const statusText = document.getElementById('wallet-status');
+
+            if (!connectBtn) return;
+
+            connectBtn.addEventListener('click', async (e) => {
+                e.preventDefault();
+                connectBtn.innerText = 'Searching...';
+
+                // Try to catch the extension immediately or wait up to 1 second for asynchronous loading
+                let suiEngine = getSuiWallet();
+                
+                if (!suiEngine) {
+                    // Brief non-blocking timeout to let the extension wake up and inject its code
+                    await new Promise(resolve => setTimeout(resolve, 400));
+                    suiEngine = getSuiWallet();
+                }
+
+                if (!suiEngine) {
+                    connectBtn.innerText = 'Connect Sui Wallet';
+                    alert("Extension object not registered yet! Please open your Sui Wallet extension panel from your browser toolbar once to wake it up, then try clicking connect again.");
+                    return;
+                }
+
+                connectBtn.innerText = 'Connecting...';
+
+                try {
+                    let accounts = [];
+                    
+                    // Route 1: Target standard protocol specification mapping
+                    if (suiEngine.features && suiEngine.features['standard:connect']) {
+                        const connection = await suiEngine.features['standard:connect'].connect();
+                        accounts = connection.accounts.map(acc => acc.address);
+                    } 
+                    // Route 2: Target legacy fallback window API
+                    else if (typeof suiEngine.requestPermissions === 'function') {
+                        await suiEngine.requestPermissions();
+                        accounts = await suiEngine.getAccounts();
+                    }
+
+                    if (accounts && accounts.length > 0) {
+                        const trueAddress = accounts[0];
+
+                        // SUCCESSFUL HANDSHAKE BINDING!
+                        connectBtn.innerText = 'Connected ✅';
+                        connectBtn.style.backgroundColor = '#27ae60';
+                        
+                        if (statusText) {
+                            statusText.innerHTML = `Connected via <strong>Sui Wallet</strong>`;
+                            statusText.style.color = '#27ae60';
+                        }
+                        if (addressInput) {
+                            addressInput.value = trueAddress;
+                        }
+                    }
+                } catch (err) {
+                    console.error("Handshake connection failed:", err);
+                    connectBtn.innerText = 'Connect Sui Wallet';
+                    alert("The wallet connection request was declined.");
+                }
+            });
+        });
+    })();
+</script>
+</html>
